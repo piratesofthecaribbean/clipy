@@ -20,6 +20,18 @@ export interface SilenceSpan {
 const START_RE = /silence_start:\s*(-?[0-9.]+)/;
 const END_RE = /silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)/;
 
+/** Index of the first sorted number that is at least `value`. */
+function lowerBound(values: number[], value: number): number {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (values[mid] < value) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /**
  * Parse ffmpeg `silencedetect` stderr. A silence still open at the end of the
  * file is closed at `totalSec` when given.
@@ -102,10 +114,15 @@ export function planChunks(silences: SilenceSpan[], totalSec: number, opts: Chun
     const lo = pos + minSec;
     const hi = pos + coreLimit;
     const target = pos + Math.min(targetSec, coreLimit);
+    // The silence midpoints are sorted above. Find the nearest candidate
+    // around the target instead of scanning every silence for every piece.
+    const boundedTarget = Math.max(lo, Math.min(hi, target));
+    const atTarget = lowerBound(mids, boundedTarget);
     let best: number | null = null;
-    for (const m of mids) {
-      if (m < lo || m > hi) continue;
-      if (best === null || Math.abs(m - target) < Math.abs(best - target)) best = m;
+    for (const i of [atTarget - 1, atTarget]) {
+      const m = mids[i];
+      if (m === undefined || m < lo || m > hi) continue;
+      if (best === null || Math.abs(m - boundedTarget) < Math.abs(best - boundedTarget)) best = m;
     }
     const at = best ?? target;
     cuts.push({ at, hard: best === null });
